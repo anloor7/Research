@@ -46,51 +46,52 @@ d_l_squared <- function(X, Y, l, sigma) {
 
   # Trapezoidal integration weights
 
-  w <- rep(1 / (p - 1), p)
-  w[c(1, p)] <- 1 / (2 * (p - 1))
+  w <- c(0.5, rep(1, p - 2), 0.5) / (p - 1)
 
   # Weighted functional observations
 
   Xw <- sweep(X, 2, sqrt(w), "*")
   Yw <- sweep(Y, 2, sqrt(w), "*")
 
-  # Function for computing Gaussian kernel matrices
+  # Precompute squared norms
 
-  gaussian_matrix <- function(A, B) {
-
-    D <- outer(rowSums(A^2), rowSums(B^2), "+") -
-         2 * tcrossprod(A, B)
-
-    return(exp(-pmax(D, 0) / (2 * sigma^2)))
-  }
+  sx <- rowSums(Xw^2)
+  sy <- rowSums(Yw^2)
 
   # Univariate Gaussian kernel matrices
 
-  KXX <- gaussian_matrix(Xw, Xw)
-  KYY <- gaussian_matrix(Yw, Yw)
-  KXY <- gaussian_matrix(Xw, Yw)
+  KXX <- exp(-pmax(outer(sx, sx, "+") -
+                   2 * tcrossprod(Xw), 0) / (2 * sigma^2))
 
-  # Indices of lagged observations
+  KYY <- exp(-pmax(outer(sy, sy, "+") -
+                   2 * tcrossprod(Yw), 0) / (2 * sigma^2))
 
-  i <- (l + 1):T1
-  j <- (l + 1):T2
+  KXY <- exp(-pmax(outer(sx, sy, "+") -
+                   2 * tcrossprod(Xw, Yw), 0) / (2 * sigma^2))
 
-  # First term: within X
+  # Compute squared MMD for each lag
 
-  term1 <- mean(KXX[i, i] * KXX[i - l, i - l])
+  d2 <- vapply(l, function(h) {
 
-  # Second term: within Y
+    # Indices of lagged observations
 
-  term2 <- mean(KYY[j, j] * KYY[j - l, j - l])
+    i <- (h + 1):T1
+    j <- (h + 1):T2
 
-  # Third term: between X and Y
+    # Within-series terms
 
-  term3 <- mean(KXY[i, j] * KXY[i - l, j - l])
+    term1 <- mean(KXX[i, i] * KXX[i - h, i - h])
 
-  # Squared MMD at lag l
+    term2 <- mean(KYY[j, j] * KYY[j - h, j - h])
 
-  d2 <- term1 + term2 - 2 * term3
+    # Between-series term
 
-  return(max(d2, 0))
-  
+    term3 <- mean(KXY[i, j] * KXY[i - h, j - h])
+
+    return(max(term1 + term2 - 2 * term3, 0))
+
+  }, numeric(1))
+
+  return(d2)
+
 }
